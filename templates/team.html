@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+<body>
+    {% extends "admin_dashboard.html" %}
+
+{% block content %}
+
+<div style="padding:20px;">
+    <h2>Teams Management</h2>
+
+    <!-- CREATE TEAM -->
+    <div style="margin-bottom:20px;">
+        <input type="text" id="teamName" placeholder="Team Name">
+        <input type="text" id="teamDesc" placeholder="Description">
+
+        <select id="members" multiple>
+            {% for user in users %}
+                <option value="{{ user.id }}">{{ user.username }}</option>
+            {% endfor %}
+        </select>
+
+        <button onclick="createTeam()">Create Team</button>
+    </div>
+
+    <!-- TEAM LIST -->
+    <div id="teamsList"></div>
+</div>
+
+<script>
+
+// LOAD TEAMS
+function loadTeams() {
+    fetch("/get-teams")
+    .then(res => res.json())
+    .then(data => {
+        let container = document.getElementById("teamsList");
+        container.innerHTML = "";
+
+        data.forEach(team => {
+            container.innerHTML += `
+                <div style="background:#eee; padding:15px; margin:10px;">
+                    <h3>${team.name}</h3>
+                    <p>${team.description || ""}</p>
+
+                    <b>Members:</b> ${team.members.join(", ")}
+
+                    <br><br>
+                    <button onclick="editTeam(${team.id}, '${team.name}', '${team.description}')">Edit</button>
+                    <button onclick="deleteTeam(${team.id})">Delete</button>
+                </div>
+            `;
+        });
+    });
+}
+
+// CREATE TEAM
+function createTeam() {
+    let name = document.getElementById("teamName").value;
+    let desc = document.getElementById("teamDesc").value;
+
+    let members = Array.from(document.getElementById("members").selectedOptions)
+        .map(o => o.value);
+
+    fetch("/add-team", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            name: name,
+            description: desc,
+            members: members
+        })
+    })
+    .then(res => res.json())
+    .then(data => {
+        alert("Team Created");
+        loadTeams();
+    });
+}
+
+// DELETE TEAM
+function deleteTeam(id) {
+    fetch(`/delete-team/${id}`, {
+        method: "DELETE"
+    })
+    .then(res => res.json())
+    .then(data => {
+        alert("Deleted");
+        loadTeams();
+    });
+}
+
+// EDIT TEAM
+function editTeam(id, oldName, oldDesc) {
+    let name = prompt("Edit Team Name", oldName);
+    let desc = prompt("Edit Description", oldDesc);
+
+    if (!name) return;
+
+    fetch(`/edit-team/${id}`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            name: name,
+            description: desc,
+            members: []  // optional for now
+        })
+    })
+    .then(res => res.json())
+    .then(data => {
+        alert("Updated");
+        loadTeams();
+    });
+}
+
+// INITIAL LOAD
+loadTeams();
+
+</script>
+
+{% endblock %}
+</body>
+</html>

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Chat App</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI';}
+
+body{
+    display:flex;
+    height:100vh;
+    background:#f4f7fb;
+}
+
+/* SIDEBAR */
+.sidebar{
+    width:280px;
+    background:#1e3c72;
+    color:white;
+    display:flex;
+    flex-direction:column;
+    padding:15px;
+}
+
+.sidebar h2{
+    margin-bottom:10px;
+}
+
+/* SEARCH */
+.search{
+    padding:8px;
+    border:none;
+    border-radius:8px;
+    margin-bottom:10px;
+}
+
+/* USER */
+.user{
+    padding:10px;
+    border-radius:8px;
+    cursor:pointer;
+}
+
+.user:hover{
+    background:rgba(255,255,255,0.2);
+}
+
+.active{
+    background:rgba(255,255,255,0.3);
+}
+
+/* CHAT AREA */
+.chat{
+    flex:1;
+    display:flex;
+    flex-direction:column;
+}
+
+/* TOP BAR */
+.topbar{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:15px;
+    background:#fff;
+    border-bottom:1px solid #ddd;
+}
+
+.logout-btn{
+    background:#ff4d4d;
+    color:white;
+    border:none;
+    padding:8px 15px;
+    border-radius:20px;
+    cursor:pointer;
+}
+
+/* CHAT BOX */
+.chat-box{
+    flex:1;
+    padding:15px;
+    overflow-y:auto;
+    background:#f4f7fb;
+}
+
+/* MESSAGE */
+.message{
+    padding:10px;
+    margin:8px 0;
+    border-radius:10px;
+    max-width:250px;
+}
+
+.me{
+    background:#4CAF50;
+    color:white;
+    margin-left:auto;
+}
+
+.other{
+    background:#e0e0e0;
+}
+
+/* INPUT */
+.input-area{
+    display:flex;
+    padding:10px;
+    background:#fff;
+    border-top:1px solid #ddd;
+}
+
+.input-area input{
+    flex:1;
+    padding:10px;
+    border-radius:20px;
+    border:1px solid #ccc;
+}
+
+.send-btn{
+    background:#1e3c72;
+    color:white;
+    border:none;
+    padding:10px 15px;
+    border-radius:20px;
+    margin-left:10px;
+    cursor:pointer;
+}
+</style>
+</head>
+
+<body data-user="{{ session['user'] }}">
+
+<!-- SIDEBAR -->
+<div class="sidebar">
+    <h2>Chat</h2>
+
+    <input class="search" placeholder="Search..." onkeyup="searchUser(this.value)">
+
+    {% for user in users %}
+    {% if user.username != current_user %}
+    <div class="user" onclick="selectUser(this,'{{ user.username }}')">
+        {{ user.username }}
+    </div>
+    {% endif %}
+    {% endfor %}
+</div>
+
+<!-- CHAT -->
+<div class="chat">
+
+    <!-- TOP BAR -->
+    <div class="topbar">
+        <h3 id="chatUser">Select User</h3>
+        <button class="logout-btn" onclick="window.location='/logout'">Logout</button>
+    </div>
+
+    <!-- CHAT BOX -->
+    <div id="messages" class="chat-box"></div>
+
+    <!-- INPUT -->
+    <div class="input-area">
+        <input id="msgInput" placeholder="Type a message...">
+        <button class="send-btn" onclick="sendMessage()">Send</button>
+    </div>
+</div>
+
+<script>
+const socket = io();
+
+let currentUser = document.body.getAttribute("data-user");
+let selectedUser = null;
+
+/* JOIN */
+socket.emit("join",{username:currentUser});
+
+/* SELECT USER */
+function selectUser(el,user){
+    selectedUser=user;
+
+    document.querySelectorAll(".user").forEach(u=>u.classList.remove("active"));
+    el.classList.add("active");
+
+    document.getElementById("chatUser").innerText="Chat with " + user;
+
+    loadMessages();
+}
+
+/* LOAD MESSAGES */
+function loadMessages(){
+    if(!selectedUser) return;
+
+    fetch(`/get_messages/${selectedUser}`)
+    .then(res=>res.json())
+    .then(data=>{
+        const box=document.getElementById("messages");
+        box.innerHTML="";
+
+        data.forEach(m=>{
+            addMessage(m.sender,m.text);
+        });
+    });
+}
+
+/* ADD MESSAGE */
+function addMessage(sender,text){
+    const div=document.createElement("div");
+    div.className="message " + (sender===currentUser ? "me" : "other");
+    div.innerText=text;
+
+    const box=document.getElementById("messages");
+    box.appendChild(div);
+    box.scrollTop=box.scrollHeight;
+}
+
+/* SEND MESSAGE */
+function sendMessage(){
+    const input=document.getElementById("msgInput");
+    const msg=input.value.trim();
+
+    if(!selectedUser){
+        alert("Select user first");
+        return;
+    }
+
+    if(msg==="") return;
+
+    socket.emit("send_message",{
+        sender:currentUser,
+        receiver:selectedUser,
+        text:msg
+    });
+    addMessage(currentUser, msg);
+    input.value="";
+}
+
+/* RECEIVE MESSAGE */
+socket.on("receive_message",(data)=>{
+
+    if(!selectedUser) return;
+
+    // ✅ FIXED BOTH SIDE DISPLAY
+    if(
+        (data.sender===selectedUser && data.receiver===currentUser) ||
+        (data.sender===currentUser && data.receiver===selectedUser)
+    ){
+        addMessage(data.sender,data.text);
+    }
+});
+
+/* SEARCH */
+function searchUser(val){
+    document.querySelectorAll(".user").forEach(u=>{
+        u.style.display = u.innerText.toLowerCase().includes(val.toLowerCase())
+            ? "block"
+            : "none";
+    });
+}
+</script>
+
+</body>
+</html>

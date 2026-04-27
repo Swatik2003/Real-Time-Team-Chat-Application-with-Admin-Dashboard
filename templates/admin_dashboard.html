@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Admin Dashboard</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+
+<style>
+body{background:#f4f6f9;font-family:sans-serif;}
+
+.sidebar{
+    width:240px;height:100vh;position:fixed;
+    background:linear-gradient(180deg,#6a5af9,#8b7bff);
+    color:white;padding:20px;
+}
+.sidebar button{
+    width:100%;margin-bottom:10px;
+    background:none;border:none;color:white;
+    padding:10px;text-align:left;border-radius:5px;
+}
+.sidebar button:hover{background:rgba(255,255,255,0.2);}
+
+.content{margin-left:260px;padding:20px;}
+.section{display:none;}
+.active{display:block;}
+
+.member-box{
+    border:1px solid #ddd;
+    padding:6px 10px;
+    border-radius:8px;
+    margin-bottom:5px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    background:#fafafa;
+}
+</style>
+</head>
+
+<body data-user="{{ session['user'] }}">
+
+<div class="sidebar">
+    <h4>🚀 Admin Panel</h4>
+    <button onclick="showSection('dashboard')">Dashboard</button>
+    <button onclick="showSection('users')">Users</button>
+    <button onclick="showSection('teams')">Teams</button>
+    <button onclick="showSection('chat')">Chat</button>
+    <a href="/logout" class="btn btn-danger w-100 mt-3">Logout</a>
+</div>
+
+<div class="content">
+
+<!-- DASHBOARD -->
+<div id="dashboard" class="section active">
+    <h2>Dashboard</h2>
+    <h4>Total Users: {{ users|length }}</h4>
+    <h4>Total Teams: <span id="teamCount">{{ teams|length }}</span></h4>
+</div>
+
+<!-- USERS -->
+<div id="users" class="section">
+    <h3>Users</h3>
+
+    {% for user in users %}
+    <div class="d-flex justify-content-between border p-2 mb-2 rounded">
+        <span>{{ user.username }} ({{ user.team.name if user.team else "No Team" }})</span>
+        <button class="btn btn-danger btn-sm" onclick="deleteUser({{ user.id }})">Delete</button>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- TEAMS -->
+<div id="teams" class="section">
+    <h3>Teams Management</h3>
+
+    <div class="mb-3">
+        <input class="form-control mb-2" id="teamName" placeholder="Team Name">
+        <input class="form-control mb-2" id="teamDesc" placeholder="Description">
+        <button class="btn btn-primary" onclick="createTeam()">Create Team</button>
+    </div>
+
+    <div id="teamsList"></div>
+</div>
+
+<!-- CHAT -->
+<div id="chat" class="section">
+<h3>Admin Chat</h3>
+
+<div class="row">
+<div class="col-md-3 border-end" style="height:400px;overflow-y:auto;">
+    {% for user in users %}
+    {% if user.username != session['user'] %}
+    <div onclick="selectUser(this,'{{ user.username }}')">{{ user.username }}</div>
+    {% endif %}
+    {% endfor %}
+</div>
+
+<div class="col-md-9 d-flex flex-column" style="height:400px;">
+    <b id="chatUser">Select user</b>
+    <div id="messages" style="flex:1;overflow-y:auto;"></div>
+
+    <div class="d-flex">
+        <input id="msgInput" class="form-control">
+        <button onclick="sendMessage()" class="btn btn-primary">Send</button>
+    </div>
+</div>
+</div>
+</div>
+
+</div>
+
+<script>
+let socket=io();
+let currentUser=document.body.dataset.user;
+let selectedUser=null;
+
+// DELETE USER
+function deleteUser(id){
+    if(confirm("Delete user?")){
+        window.location="/delete-user/"+id;
+    }
+}
+
+// 🔥 LOAD TEAMS (FULL FIX)
+function loadTeams(){
+    fetch("/get-teams")
+    .then(res=>res.json())
+    .then(data=>{
+        let box=document.getElementById("teamsList");
+        box.innerHTML="";
+        document.getElementById("teamCount").innerText=data.length;
+
+        data.forEach(t=>{
+
+            let membersHTML="";
+
+            if(t.members.length){
+                t.members.forEach(m=>{
+                    membersHTML+=`
+                    <div class="member-box">
+                        <span>${m}</span>
+                        <div>
+                            <button class="btn btn-sm btn-warning" onclick="editUser('${m}')">Edit</button>
+                            <button class="btn btn-sm btn-danger" onclick="deleteUserByName('${m}')">Delete</button>
+                        </div>
+                    </div>`;
+                });
+            }else{
+                membersHTML="No members";
+            }
+
+            box.innerHTML+=`
+            <div class="card p-3 mb-3 shadow-sm">
+                <h5>${t.name}</h5>
+                <p>${t.description||""}</p>
+
+                <b>Members:</b>
+                <div>${membersHTML}</div>
+
+                <br>
+                <button class="btn btn-warning" onclick="editTeam(${t.id},'${t.name}','${t.description}')">Edit Team</button>
+                <button class="btn btn-danger" onclick="deleteTeam(${t.id})">Delete Team</button>
+            </div>`;
+        });
+    });
+}
+
+// CREATE TEAM
+function createTeam(){
+    let name=document.getElementById("teamName").value;
+    let desc=document.getElementById("teamDesc").value;
+
+    fetch("/create-team",{
+        method:"POST",
+        headers:{"Content-Type":"application/x-www-form-urlencoded"},
+        body:`team_name=${name}&description=${desc}`
+    }).then(()=>{
+        loadTeams();
+    });
+}
+
+// DELETE TEAM
+function deleteTeam(id){
+    window.location="/delete-team/"+id;
+}
+
+// EDIT TEAM
+function editTeam(id,name,desc){
+    let newName=prompt("Edit Name",name);
+    let newDesc=prompt("Edit Description",desc);
+
+    fetch(`/edit-team/${id}`,{
+        method:"POST",
+        headers:{"Content-Type":"application/x-www-form-urlencoded"},
+        body:`team_name=${newName}&description=${newDesc}`
+    }).then(()=>loadTeams());
+}
+
+// 🔥 USER ACTIONS
+function deleteUserByName(username){
+    if(confirm("Delete this user?")){
+        fetch("/delete-user-by-name/"+username)
+        .then(()=>loadTeams());
+    }
+}
+
+function editUser(username){
+    let newName=prompt("Edit Username",username);
+    if(!newName) return;
+
+    fetch("/edit-user-name",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+            old_username:username,
+            new_username:newName
+        })
+    }).then(()=>loadTeams());
+}
+
+// NAVIGATION
+function showSection(id){
+    document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+
+    if(id==="teams") loadTeams();
+}
+
+window.onload=loadTeams;
+
+// CHAT
+socket.emit("join",{username:currentUser});
+
+function selectUser(el,user){
+    selectedUser=user;
+}
+
+function sendMessage(){
+    let text=document.getElementById("msgInput").value;
+    if(!selectedUser||!text) return;
+
+    socket.emit("send_message",{sender:currentUser,receiver:selectedUser,text:text});
+}
+</script>
+
+</body>
+</html>

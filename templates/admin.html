@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Admin Panel</title>
+<script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI';}
+
+body{display:flex;height:100vh;background:#f5f7fb;}
+
+/* SIDEBAR */
+.sidebar{
+    width:240px;
+    background:#6C63FF;
+    color:white;
+    padding:20px;
+}
+
+.sidebar h2{margin-bottom:20px;}
+
+.sidebar button{
+    width:100%;
+    margin:5px 0;
+    padding:10px;
+    border:none;
+    background:transparent;
+    color:white;
+    text-align:left;
+    cursor:pointer;
+    border-radius:8px;
+}
+
+.sidebar button:hover,
+.sidebar button.active{
+    background:white;
+    color:#6C63FF;
+}
+
+/* CHAT LIST */
+.chat-list{
+    width:260px;
+    background:white;
+    border-right:1px solid #ddd;
+}
+
+.search{padding:10px;border:none;border-bottom:1px solid #ddd;width:100%;}
+
+.user{
+    padding:12px;
+    cursor:pointer;
+    border-bottom:1px solid #eee;
+}
+
+.user:hover{background:#f0f0f0;}
+.user.active{background:#e6e6ff;}
+
+/* MAIN */
+.main{flex:1;padding:20px;overflow:auto;}
+
+.section{display:none;}
+.section.active{display:block;}
+
+/* CARDS */
+.cards{display:flex;gap:10px;}
+
+.card{
+    flex:1;
+    background:white;
+    padding:15px;
+    border-radius:10px;
+    box-shadow:0 5px 15px rgba(0,0,0,0.1);
+}
+
+/* FORM */
+.form{
+    margin-top:15px;
+    background:white;
+    padding:15px;
+    border-radius:10px;
+}
+
+input,select{
+    width:100%;
+    padding:10px;
+    margin:5px 0;
+    border-radius:8px;
+    border:1px solid #ddd;
+}
+
+button.primary{
+    background:#6C63FF;
+    color:white;
+}
+
+/* CHAT */
+.chat{
+    width:320px;
+    background:white;
+    border-left:1px solid #ddd;
+    display:flex;
+    flex-direction:column;
+}
+
+.chat-header{
+    padding:15px;
+    background:#6C63FF;
+    color:white;
+}
+
+.messages{
+    flex:1;
+    padding:10px;
+    overflow-y:auto;
+}
+
+.msg{
+    padding:10px;
+    margin:5px 0;
+    border-radius:10px;
+    max-width:70%;
+}
+
+.me{background:#6C63FF;color:white;margin-left:auto;}
+.other{background:#eee;}
+
+.chat-input{
+    display:flex;
+    padding:10px;
+}
+
+.chat-input input{flex:1;padding:10px;}
+</style>
+</head>
+
+<body>
+
+<!-- SIDEBAR -->
+<div class="sidebar">
+    <h2>🚀 Admin</h2>
+
+    <button onclick="showSection('dashboard', this)" class="active">Dashboard</button>
+    <button onclick="showSection('users', this)">Users</button>
+    <button onclick="showSection('teams', this)">Teams</button>
+    <button onclick="showSection('chat', this)">Chat</button>
+    <button onclick="location.href='/logout'">Logout</button>
+</div>
+
+<!-- USER LIST -->
+<div class="chat-list">
+    <input class="search" placeholder="Search..." onkeyup="searchUser(this.value)">
+
+    {% for user in users %}
+    <div class="user" onclick="selectUser(this, '{{ user.username }}')">
+        {{ user.username }}
+    </div>
+    {% endfor %}
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+    <!-- DASHBOARD -->
+    <div id="dashboard" class="section active">
+        <h2>Dashboard</h2>
+        <div class="cards">
+            <div class="card">Users: {{ users|length }}</div>
+            <div class="card">Teams: {{ teams|length }}</div>
+            <div class="card">Messages: Live</div>
+        </div>
+    </div>
+
+    <!-- USERS -->
+    <div id="users" class="section">
+        <h2>Users</h2>
+        {% for user in users %}
+            <div style="padding:10px;border-bottom:1px solid #eee;">
+                {{ user.username }}
+            </div>
+        {% endfor %}
+    </div>
+
+    <!-- TEAMS -->
+    <div id="teams" class="section">
+    <h2>Create Team</h2>
+
+    <div class="form">
+        <input id="teamName" placeholder="Team Name">
+        <input id="teamDesc" placeholder="Description">
+
+        <select id="teamMembers" multiple>
+            {% for user in users %}
+            <option value="{{ user.id }}">{{ user.username }}</option>
+            {% endfor %}
+        </select>
+
+        <button class="primary" onclick="addTeam()">Create</button>
+    </div>
+
+    <hr>
+
+    <h2>All Teams</h2>
+
+    {% if teams %}
+        {% for team in teams %}
+        <div class="card">
+            <h3>{{ team.name }}</h3>
+            <p>{{ team.description }}</p>
+
+            <b>Members:</b>
+            {% if team.members %}
+                {% for m in team.members %}
+                    {{ m.username }},
+                {% endfor %}
+            {% else %}
+                No members
+            {% endif %}
+
+            <br><br>
+
+            <button onclick="deleteTeam({{ team.id }})">Delete</button>
+            <button onclick="editTeam({{ team.id }}, `{{ team.name }}`, `{{ team.description }}`)">Edit</button>
+        </div>
+        {% endfor %}
+    {% else %}
+        <p>No teams created yet</p>
+    {% endif %}
+</div>
+
+<!-- CHAT -->
+<div class="chat">
+    <div id="chatUser" class="chat-header">Select User</div>
+
+    <div id="messages" class="messages"></div>
+
+    <div class="chat-input">
+        <input id="msgInput" placeholder="Type message...">
+        <button onclick="sendMessage()">Send</button>
+    </div>
+</div>
+
+<script>
+function deleteTeam(id){
+    fetch(`/delete-team/${id}`,{
+        method:'DELETE'
+    }).then(()=>{
+        alert("Deleted");
+        location.reload();
+    });
+}
+
+function editTeam(id, name, desc){
+    const newName = prompt("Edit Team Name", name);
+    const newDesc = prompt("Edit Description", desc);
+
+    fetch(`/edit-team/${id}`,{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+            name:newName,
+            description:newDesc,
+            members:[]
+        })
+    }).then(()=>{
+        alert("Updated");
+        location.reload();
+    });
+}
+
+const socket = io();
+let currentUser = null;
+
+socket.emit("join",{username:"admin"});
+
+/* SECTION SWITCH */
+function showSection(section, btn){
+    document.querySelectorAll(".section").forEach(s=>s.classList.remove("active"));
+    document.getElementById(section).classList.add("active");
+
+    document.querySelectorAll(".sidebar button").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+}
+
+/* USER SELECT */
+function selectUser(el, user){
+    currentUser=user;
+
+    document.querySelectorAll(".user").forEach(u=>u.classList.remove("active"));
+    el.classList.add("active");
+
+    document.getElementById("chatUser").innerText=user;
+
+    loadMessages(user);
+}
+
+/* LOAD */
+function loadMessages(user){
+    fetch(`/get_messages/${user}`)
+    .then(res=>res.json())
+    .then(data=>{
+        const box=document.getElementById("messages");
+        box.innerHTML="";
+        data.forEach(m=>addMessage(m.sender,m.text));
+    });
+}
+
+/* ADD MSG */
+function addMessage(sender,text){
+    const div=document.createElement("div");
+    div.classList.add("msg", sender==="admin"?"me":"other");
+    div.innerText=text;
+    document.getElementById("messages").appendChild(div);
+}
+
+/* SEND */
+function sendMessage(){
+    const input=document.getElementById("msgInput");
+    const msg=input.value.trim();
+
+    if(!currentUser) return alert("Select user");
+    if(msg==="") return;
+
+    socket.emit("send_message",{
+        sender:"admin",
+        receiver:currentUser,
+        text:msg
+    });
+
+    addMessage("admin",msg);
+    input.value="";
+}
+
+/* RECEIVE */
+socket.on("receive_message",data=>{
+    if(!currentUser) return;
+
+    if(data.sender===currentUser || data.receiver===currentUser){
+        addMessage(data.sender,data.text);
+    }
+});
+
+/* SEARCH */
+function searchUser(val){
+    document.querySelectorAll(".user").forEach(u=>{
+        u.style.display=u.innerText.toLowerCase().includes(val.toLowerCase())?"block":"none";
+    });
+}
+
+/* TEAM */
+function addTeam(){
+    const name=document.getElementById("teamName").value;
+    const desc=document.getElementById("teamDesc").value;
+
+    const members=Array.from(document.getElementById("teamMembers").selectedOptions)
+    .map(o=>o.value);
+
+    fetch('/add-team',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name,description:desc,members})
+    }).then(()=>location.reload());
+}
+</script>
+
+</body>
+</html>
