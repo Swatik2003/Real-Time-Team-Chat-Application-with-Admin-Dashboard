@@ -324,13 +324,65 @@ def disconnect():
 
     emit("online_users", list(users_online.keys()), broadcast=True)
 
+# ---------------- FILE UPLOAD ----------------
+@app.route('/upload', methods=['POST'])
+def upload():
+    if "user" not in session:
+        return jsonify({"error": "Not logged in"})
 
+    file = request.files.get('file')
+
+    if not file:
+        return jsonify({"error": "No file"})
+
+    filepath = os.path.join(app.config['UPLOAD_FOLDER'], file.filename)
+    file.save(filepath)
+
+    return jsonify({
+        "status": "ok",
+        "filename": file.filename
+    })
+
+
+# ---------------- AUDIO UPLOAD ----------------
+@app.route('/upload-audio', methods=['POST'])
+def upload_audio():
+    if "user" not in session:
+        return jsonify({"error": "Not logged in"})
+
+    audio = request.files.get('audio')
+
+    if not audio:
+        return jsonify({"error": "No audio"})
+
+    filename = f"audio_{datetime.utcnow().timestamp()}.wav"
+    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+
+    audio.save(filepath)
+
+    return jsonify({
+        "status": "ok",
+        "filename": filename
+    })
 # ---------------- RUN ----------------
+""" if __name__ == "__main__":
+    if not os.path.exists("static/uploads"):
+        os.makedirs("static/uploads")
+
+    with app.app_context():
+        db.create_all()
+
+    socketio.run(app, debug=True, port=5006, use_reloader=False) """
+
+import webbrowser
+
 if __name__ == "__main__":
     if not os.path.exists("static/uploads"):
         os.makedirs("static/uploads")
 
     with app.app_context():
         db.create_all()
+
+    webbrowser.open("http://127.0.0.1:5006")
 
     socketio.run(app, debug=True, port=5006, use_reloader=False)

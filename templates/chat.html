@@ -15,7 +15,6 @@ body{
     background:#f4f7fb;
 }
 
-/* SIDEBAR */
 .sidebar{
     width:280px;
     background:#1e3c72;
@@ -25,11 +24,8 @@ body{
     padding:15px;
 }
 
-.sidebar h2{
-    margin-bottom:10px;
-}
+.sidebar h2{margin-bottom:10px;}
 
-/* SEARCH */
 .search{
     padding:8px;
     border:none;
@@ -37,29 +33,20 @@ body{
     margin-bottom:10px;
 }
 
-/* USER */
 .user{
     padding:10px;
     border-radius:8px;
     cursor:pointer;
 }
+.user:hover{background:rgba(255,255,255,0.2);}
+.active{background:rgba(255,255,255,0.3);}
 
-.user:hover{
-    background:rgba(255,255,255,0.2);
-}
-
-.active{
-    background:rgba(255,255,255,0.3);
-}
-
-/* CHAT AREA */
 .chat{
     flex:1;
     display:flex;
     flex-direction:column;
 }
 
-/* TOP BAR */
 .topbar{
     display:flex;
     justify-content:space-between;
@@ -78,15 +65,12 @@ body{
     cursor:pointer;
 }
 
-/* CHAT BOX */
 .chat-box{
     flex:1;
     padding:15px;
     overflow-y:auto;
-    background:#f4f7fb;
 }
 
-/* MESSAGE */
 .message{
     padding:10px;
     margin:8px 0;
@@ -94,22 +78,15 @@ body{
     max-width:250px;
 }
 
-.me{
-    background:#4CAF50;
-    color:white;
-    margin-left:auto;
-}
+.me{background:#4CAF50;color:white;margin-left:auto;}
+.other{background:#e0e0e0;}
 
-.other{
-    background:#e0e0e0;
-}
-
-/* INPUT */
 .input-area{
     display:flex;
     padding:10px;
     background:#fff;
     border-top:1px solid #ddd;
+    align-items:center;
 }
 
 .input-area input{
@@ -119,24 +96,25 @@ body{
     border:1px solid #ccc;
 }
 
+.input-area button{
+    margin-right:5px;
+    cursor:pointer;
+}
+
 .send-btn{
     background:#1e3c72;
     color:white;
     border:none;
     padding:10px 15px;
     border-radius:20px;
-    margin-left:10px;
-    cursor:pointer;
 }
 </style>
 </head>
 
 <body data-user="{{ session['user'] }}">
 
-<!-- SIDEBAR -->
 <div class="sidebar">
     <h2>Chat</h2>
-
     <input class="search" placeholder="Search..." onkeyup="searchUser(this.value)">
 
     {% for user in users %}
@@ -148,35 +126,37 @@ body{
     {% endfor %}
 </div>
 
-<!-- CHAT -->
 <div class="chat">
 
-    <!-- TOP BAR -->
     <div class="topbar">
         <h3 id="chatUser">Select User</h3>
         <button class="logout-btn" onclick="window.location='/logout'">Logout</button>
     </div>
 
-    <!-- CHAT BOX -->
     <div id="messages" class="chat-box"></div>
 
-    <!-- INPUT -->
     <div class="input-area">
+        <input type="file" id="fileInput" hidden>
+        <button onclick="document.getElementById('fileInput').click()">📎</button>
+
+        <input type="file" id="docInput" accept=".pdf,.doc,.docx" hidden>
+        <button onclick="document.getElementById('docInput').click()">📄</button>
+
+        <button onclick="startRecording()">🎤</button>
+
         <input id="msgInput" placeholder="Type a message...">
+
         <button class="send-btn" onclick="sendMessage()">Send</button>
     </div>
 </div>
 
 <script>
 const socket = io();
-
 let currentUser = document.body.getAttribute("data-user");
 let selectedUser = null;
 
-/* JOIN */
 socket.emit("join",{username:currentUser});
 
-/* SELECT USER */
 function selectUser(el,user){
     selectedUser=user;
 
@@ -184,11 +164,9 @@ function selectUser(el,user){
     el.classList.add("active");
 
     document.getElementById("chatUser").innerText="Chat with " + user;
-
     loadMessages();
 }
 
-/* LOAD MESSAGES */
 function loadMessages(){
     if(!selectedUser) return;
 
@@ -199,23 +177,30 @@ function loadMessages(){
         box.innerHTML="";
 
         data.forEach(m=>{
-            addMessage(m.sender,m.text);
+            addMessage(m.sender, m.text, m.file);
         });
     });
 }
 
-/* ADD MESSAGE */
-function addMessage(sender,text){
+function addMessage(sender,text,file=null){
     const div=document.createElement("div");
     div.className="message " + (sender===currentUser ? "me" : "other");
-    div.innerText=text;
+
+    if(file){
+        const link=document.createElement("a");
+        link.href="/static/uploads/"+file;
+        link.innerText="📎 "+file;
+        link.target="_blank";
+        div.appendChild(link);
+    }else{
+        div.innerText=text;
+    }
 
     const box=document.getElementById("messages");
     box.appendChild(div);
     box.scrollTop=box.scrollHeight;
 }
 
-/* SEND MESSAGE */
 function sendMessage(){
     const input=document.getElementById("msgInput");
     const msg=input.value.trim();
@@ -232,31 +217,107 @@ function sendMessage(){
         receiver:selectedUser,
         text:msg
     });
-    addMessage(currentUser, msg);
+
     input.value="";
 }
 
-/* RECEIVE MESSAGE */
 socket.on("receive_message",(data)=>{
-
     if(!selectedUser) return;
 
-    // ✅ FIXED BOTH SIDE DISPLAY
     if(
         (data.sender===selectedUser && data.receiver===currentUser) ||
         (data.sender===currentUser && data.receiver===selectedUser)
     ){
-        addMessage(data.sender,data.text);
+        addMessage(data.sender,data.text,data.file);
     }
 });
 
-/* SEARCH */
 function searchUser(val){
     document.querySelectorAll(".user").forEach(u=>{
         u.style.display = u.innerText.toLowerCase().includes(val.toLowerCase())
             ? "block"
             : "none";
     });
+}
+
+/* FILE */
+document.getElementById("fileInput").addEventListener("change", function () {
+    const file=this.files[0];
+    if(!file || !selectedUser) return;
+
+    let fd=new FormData();
+    fd.append("file",file);
+
+    fetch("/upload",{method:"POST",body:fd})
+    .then(res=>res.json())
+    .then(data=>{
+        socket.emit("send_message",{
+            sender:currentUser,
+            receiver:selectedUser,
+            text:"",
+            file:data.filename
+        });
+    });
+});
+
+/* DOC */
+document.getElementById("docInput").addEventListener("change", function () {
+    const file=this.files[0];
+    if(!file || !selectedUser) return;
+
+    let fd=new FormData();
+    fd.append("file",file);
+
+    fetch("/upload",{method:"POST",body:fd})
+    .then(res=>res.json())
+    .then(data=>{
+        socket.emit("send_message",{
+            sender:currentUser,
+            receiver:selectedUser,
+            text:"",
+            file:data.filename
+        });
+    });
+});
+
+/* VOICE */
+async function startRecording(){
+    if(!selectedUser){
+        alert("Select user first");
+        return;
+    }
+
+    try{
+        const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+        const rec=new MediaRecorder(stream);
+        let chunks=[];
+
+        rec.start();
+
+        rec.ondataavailable=e=>chunks.push(e.data);
+
+        rec.onstop=()=>{
+            let blob=new Blob(chunks,{type:"audio/webm"});
+            let fd=new FormData();
+            fd.append("audio",blob);
+
+            fetch("/upload-audio",{method:"POST",body:fd})
+            .then(res=>res.json())
+            .then(data=>{
+                socket.emit("send_message",{
+                    sender:currentUser,
+                    receiver:selectedUser,
+                    text:"",
+                    file:data.filename
+                });
+            });
+        };
+
+        setTimeout(()=>rec.stop(),5000);
+
+    }catch(e){
+        alert("Mic permission denied");
+    }
 }
 </script>
 
